@@ -1,4 +1,4 @@
-name: Build and attach APK to latest release
+name: Build and attach APK to v1.0.0
 on:
   workflow_dispatch:
   push:
@@ -13,19 +13,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Find latest published release
+      - name: Verify existing v1.0.0 release
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=$(gh release view --json tagName --jq '.tagName')
+          tag=$(gh release view v1.0.0 --json tagName --jq '.tagName')
           test -n "$tag"
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ steps.release.outputs.tag }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -52,13 +52,28 @@ jobs:
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/aapt2"
       - name: Build and lint
-        run: gradle --no-daemon :app:lintDebug :app:assembleDebug
-      - name: Prepare APK and checksum
+        run: gradle --no-daemon :app:lintDebug :app:assembleRelease
+      - name: Generate ephemeral key and sign release APK
+        shell: bash
         run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/origin-guard-${GITHUB_RUN_ID}.p12"
+          PASS="$(openssl rand -hex 32)"
+          echo "::add-mask::$PASS"
+          export OG_SIGN_PASS="$PASS"
+          trap 'rm -f "$KEYSTORE" "$RUNNER_TEMP/origin-guard-aligned.apk"' EXIT
+          keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass:env OG_SIGN_PASS -keypass:env OG_SIGN_PASS -alias origin-guard -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Origin Guard, O=Ximanta" -noprompt
+          BT="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/OriginGuard.apk
+          "$BT/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/origin-guard-aligned.apk"
+          "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias origin-guard --ks-pass env:OG_SIGN_PASS --key-pass env:OG_SIGN_PASS --out dist/OriginGuard-v1.0.0.apk "$RUNNER_TEMP/origin-guard-aligned.apk"
+          "$BT/apksigner" verify --verbose --print-certs dist/OriginGuard-v1.0.0.apk
+          "$BT/zipalign" -c -p 4 dist/OriginGuard-v1.0.0.apk
           cd dist
-          sha256sum OriginGuard.apk > OriginGuard.apk.sha256
+          sha256sum OriginGuard-v1.0.0.apk > OriginGuard-v1.0.0.apk.sha256
+      - name: Record build provenance
+        run: printf 'source_commit=%s\nrelease_tag=v1.0.0\nsigning=ephemeral\n' "$GITHUB_SHA" > dist/OriginGuard-v1.0.0-build.txt
       - uses: actions/upload-artifact@v4
         with:
           name: OriginGuard-APK
@@ -68,4 +83,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: gh release upload "$RELEASE_TAG" dist/OriginGuard.apk dist/OriginGuard.apk.sha256
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" dist/OriginGuard-v1.0.0.apk dist/OriginGuard-v1.0.0.apk.sha256 dist/OriginGuard-v1.0.0-build.txt --clobber
+          for asset in OriginGuard.apk OriginGuard.apk.sha256; do
+            if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+              gh release delete-asset "$RELEASE_TAG" "$asset" --yes
+            fi
+          done

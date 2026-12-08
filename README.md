@@ -11,10 +11,10 @@ An unofficial Android convenience app locker for vivo OriginOS / Android 11 and 
 6. Disable protection, disable the service or uninstall to stop it.
 
 ## Release
-Publish a release (e.g. v1.0.0) on a commit containing the source, then run Actions → Build and attach APK to latest release. The workflow builds the tagged source, uploads a debug-signed APK and SHA-256 checksum, and refuses to overwrite existing assets.
+The existing v1.0.0 release receives OriginGuard-v1.0.0.apk, checksum and source provenance. The workflow builds the triggering commit rather than the original tag so the updated icon is included without moving the tag. Each run generates a fresh private signing key and deletes it after signing. Existing installations signed with another key must be uninstalled before installation. Re-running replaces the versioned assets.
 
 ## Development
 JDK 17, Gradle 8.9, Android SDK 35. Run gradle :app:lintDebug :app:assembleDebug.
 
 ## Limitations
-Prototype, not a security boundary. Foreground detection occurs after a window opens; content may briefly appear. Recents, split screen, notifications and OEM restrictions may bypass protection. Settings, launcher, phone, emergency, installer and Origin Guard remain accessible. Accessibility observes package identifiers only, not screen contents or passwords. No device administrator or uninstall resistance. Build and real-device testing remain unverified. Debug signing keys may change between CI runs.
+Prototype, not a security boundary. Foreground detection occurs after a window opens; content may briefly appear. Recents, split screen, notifications and OEM restrictions may bypass protection. Settings, launcher, phone, emergency, installer and Origin Guard remain accessible. Accessibility observes package identifiers only, not screen contents or passwords. No device administrator or uninstall resistance. Build and real-device testing remain unverified. Release signing keys are ephemeral and change between CI runs.
