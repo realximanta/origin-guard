@@ -1,6 +1,9 @@
 name: Build and attach APK to latest release
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-release.yml']
 permissions:
   contents: write
 concurrency:
@@ -31,8 +34,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
       - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: |
+          command -v sdkmanager
+          sdkmanager --version
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Build and lint
         run: gradle --no-daemon :app:lintDebug :app:assembleDebug
       - name: Prepare APK and checksum
