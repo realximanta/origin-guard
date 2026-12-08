@@ -1,0 +1,53 @@
+name: Build and attach APK to latest release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: origin-guard-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find latest published release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --json tagName --jq '.tagName')
+          test -n "$tag"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build and lint
+        run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Prepare APK and checksum
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/OriginGuard.apk
+          cd dist
+          sha256sum OriginGuard.apk > OriginGuard.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OriginGuard-APK
+          path: dist/*
+      - name: Attach to existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: gh release upload "$RELEASE_TAG" dist/OriginGuard.apk dist/OriginGuard.apk.sha256

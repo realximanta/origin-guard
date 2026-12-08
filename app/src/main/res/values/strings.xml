@@ -1,0 +1,1 @@
+<resources><string name="service_description">Detects which app is opened to request Android device authentication. Does not read screen contents, passwords or keystrokes. Disable anytime in Accessibility settings.</string></resources>
